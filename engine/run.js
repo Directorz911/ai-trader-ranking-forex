@@ -2,7 +2,7 @@
 // ตัวรันการแข่งขันสด: ดึงราคา bid/ask จริงทุก ~10 วินาที → ป้อนเข้า engine → บันทึกผลให้หน้าเว็บ
 // ออกแบบให้รันบน GitHub Actions (ไม่ต้องเปิดเครื่องตัวเอง) และรันต่อเนื่องเป็นรอบ ๆ
 const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
-const { Engine } = require('./core'); const { TRADERS } = require('./traders'); const { SYMBOLS, XM } = require('./config');
+const { Engine } = require('./core'); const { TRADERS } = require('./traders'); const { SYMBOLS, XM } = require('./config'); const { validBrain } = require('./brain');
 const DATA = process.env.DATA_DIR || path.join(__dirname, '..', 'data'), RUN_MIN = +(process.env.RUN_MINUTES || 330), CYCLE = +(process.env.CYCLE_MS || 10000);
 const PUSH = process.env.PUSH === '1', MOCK = process.env.FEED === 'mock', FEED = 'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/';
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -44,6 +44,11 @@ async function backfill(E, from) {
   log('backfill', n, 'M1 bars from', new Date(from).toISOString());
 }
 
+// ── สมองวิเคราะห์ของ Apex Ai: อ่านมุมมองล่าสุดจาก branch "brain" ทุก 5 นาที ──
+async function loadBrain(E) { const repo = process.env.GITHUB_REPOSITORY; if (!repo || MOCK) return;
+  try { const r = await fetch(`https://raw.githubusercontent.com/${repo}/brain/apex.json?t=${Date.now()}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) return; const b = validBrain(await r.json());
+    if (b && b.updated <= Date.now() + 6e5 && (!E.s.brain || b.updated > E.s.brain.updated)) { E.s.brain = b; log('brain updated', new Date(b.updated).toISOString(), b.regime); } } catch (e) {} }
+
 // ── บันทึกผล ──
 const tradeCache = {};
 function save(E, full) {
@@ -58,8 +63,11 @@ function save(E, full) {
   if (!core) { log('เริ่มการแข่งขันใหม่ – เตรียมข้อมูลย้อนหลัง'); if (!MOCK) { const ok = await bootstrap(E); log('history ok for', ok, 'symbols'); }
     E.s.start = Date.now(); E.s.end = E.s.start + XM.days * 864e5; log('START', new Date(E.s.start).toISOString(), 'END', new Date(E.s.end).toISOString()); }
   else if (!E.s.finished && !MOCK) { const lastT = Math.max(0, ...Object.values(E.s.px).map(p => p.t || 0)); if (lastT) await backfill(E, lastT); }
-  let lastSave = 0, lastFull = Date.now(), failRun = 0, n = 0;
-  while (Date.now() < deadline) {
+  let lastSave = 0, lastFull = Date.now(), failRun = 0, n = 0, lastBrain = 0, stop = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop = true; });
+  await loadBrain(E); lastBrain = Date.now();
+  while (Date.now() < deadline && !stop) {
+    if (Date.now() - lastBrain >= 5 * 6e4) { lastBrain = Date.now(); loadBrain(E); }
     const t0 = Date.now(), { out, fail } = await quotes(); failRun = fail >= Object.keys(SYMBOLS).length ? failRun + 1 : 0;
     if (failRun === 30) log('WARNING: ดึงราคาไม่ได้ต่อเนื่อง 30 รอบ');
     E.step(Date.now(), out); n++;

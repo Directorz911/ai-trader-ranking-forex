@@ -212,6 +212,37 @@ function runHedgeFund(c, syms) {
     proEnter(c, s, { side: k > 0 ? 'buy' : 'sell', sl: cl - k * 3 * A, tp: 0, reason: `พอร์ตแบบกองทุน: Trend ${tr > 0 ? '+1' : tr} · Momentum ${mo > 0 ? '+1' : mo} · Carry ${ca > 0 ? '+1' : ca} = ${sc > 0 ? '+' : ''}${sc} → ถือ${k > 0 ? ' Long' : ' Short'} ขนาดไม้ผกผันกับความผันผวน (Volatility Targeting)`, slWhy: `SL 3×ATR H4 (${pips(c, s, 3 * A)}) เสี่ยงเท่ากันทุกคู่ 0.5%`, tpWhy: 'ไม่ตั้ง TP ปรับพอร์ตทุกแท่ง H4 ปิดเมื่อคะแนนรวมต่ำกว่า 1' }, 0.5); }
 }
 
+// ════════════════ Apex Ai: สมอง 2 ชั้น ════════════════
+// ชั้น 1 "สมองวิเคราะห์" = มุมมองภาพใหญ่ที่ AI นักวิเคราะห์ (Claude) เขียนจากข่าว/ปฏิทินเศรษฐกิจ/ธนาคารกลางทั่วโลกเป็นรอบ ๆ (ไฟล์ brain/apex.json)
+// ชั้น 2 "มือเทรด"      = คะแนนเชิงปริมาณหลาย Timeframe + จับจังหวะย่อแล้วไปต่อบน M15 + คุมความเสี่ยงแบบ Pro
+// ถ้ามุมมองจากสมองหมดอายุ จะเทรดด้วยชั้น 2 อย่างเดียวและเข้มขึ้น
+function apexBrain(c) { const b = c.brain; return b && b.views && c.now - b.updated < (b.validHours || 8) * 36e5 ? b : null; }
+function apexQuant(c, s) { const D = c.b(s, 'D1'), H4 = c.b(s, 'H4'), H = c.b(s, 'H1'); if (D.n < 22 || H4.n < 62 || H.n < 60) return null;
+  const d = Math.sign(last(D.c) - last(I.ema(D.c, 20))), h4 = Math.sign(last(I.ema(H4.c, 20)) - last(I.ema(H4.c, 60))), h1 = Math.sign(last(I.ema(H.c, 21)) - last(I.ema(H.c, 55)));
+  return { d, h4, h1, q: d + h4 + h1, adx: last(I.adx(H).adx), A: I.atr(H) }; }
+function apexBlocked(c, b, s) { if (!b || !b.avoid) return null; const S = c.S(s), cc = [S.base, S.quote]; for (const a of b.avoid) if (c.now >= a.from && c.now <= a.to && (a.ccy || []).some(x => cc.includes(x))) return a; return null; }
+function runApex(c, syms) {
+  const b = apexBrain(c), arrow = x => x > 0 ? '↑' : x < 0 ? '↓' : '→';
+  for (const s of syms) { const Q = apexQuant(c, s); if (!Q) continue; const v = b && b.views[s] ? b.views[s] : null, bias = v ? Math.max(-2, Math.min(2, Math.round(+v.bias || 0))) : 0, blk = apexBlocked(c, b, s);
+    for (const p of c.pos(s)) { const k = up(p.side);
+      if (b && bias * k < 0) c.close(p, `สมองวิเคราะห์กลับมุมมอง ${s} เป็น${bias > 0 ? 'ขาขึ้น' : 'ขาลง'}: ${v.why || ''}`.slice(0, 220));
+      else if (Q.q * k <= -2) c.close(p, `โครงสร้างราคา D1/H4/H1 กลับทิศ (คะแนน ${Q.q}) ปิดก่อนถึง SL`);
+      else if (blk && (p.pl || 0) > 0 && p.sl && (p.open - p.sl) * k > 0) { p.sl = p.open; } }           // ก่อนข่าวแรง: ไม้ที่กำไรเลื่อน SL มาที่ทุน
+    if (c.pos(s).length || c.all().length >= 4 || blk || c.utcMin < 360 || c.utcMin > 1200) continue;
+    let k = 0, mode = '';
+    if (b) { if (!bias || Q.q * bias <= 0 || Math.abs(Q.q) < (Math.abs(bias) >= 2 ? 1 : 2)) continue; k = Math.sign(bias); mode = 'brain'; }
+    else { if (Math.abs(Q.q) < 3 || Q.adx < 22) continue; k = Math.sign(Q.q); mode = 'solo'; }
+    const B = c.b(s, 'M15'); if (B.n < 80) continue; const e20 = last(I.ema(B.c, 20)), e50 = last(I.ema(B.c, 50)), a15 = I.atr(B), cl = last(B.c), o = last(B.o), px = c.px(s), sp = px.ask - px.bid;
+    const ext = k > 0 ? I.lo(B.l, 8) : I.hi(B.h, 8), pulled = k > 0 ? ext <= e50 + 0.3 * a15 : ext >= e50 - 0.3 * a15, resume = (cl - e20) * k > 0 && (cl - o) * k > 0 && (k > 0 ? cl > last(B.h, 2) : cl < last(B.l, 2));
+    if (!pulled || !resume || Math.abs(cl - e20) > 1.5 * a15) continue;
+    let dist = Math.abs(cl - (ext - k * 0.3 * a15)); if (dist < 0.6 * Q.A || dist > 2.2 * Q.A) dist = 1.2 * Q.A; if (sp > 0.08 * dist) continue;
+    const base = (mode === 'brain' ? (Math.abs(bias) >= 2 ? 1.2 : 0.8) : 0.6) * (b ? Math.max(0.3, Math.min(1.5, +b.riskMult || 1)) : 1);
+    const head = mode === 'brain' ? `สมองวิเคราะห์ (${b.regime || 'neutral'}) มอง ${s} ${bias > 0 ? 'ขาขึ้น' : 'ขาลง'} ระดับ ${Math.abs(bias)}/2: ${v.why || ''}` : 'มุมมองภาพใหญ่หมดอายุ → เทรดด้วยชั้นเชิงปริมาณอย่างเดียว (ต้องเรียงตัวครบ 3 Timeframe และ ADX>22)';
+    proEnter(c, s, { side: k > 0 ? 'buy' : 'sell', sl: cl - k * dist, tp: cl + k * 3 * dist, be: dist, trail: 1.5 * Q.A,
+      reason: `${head} | โครงสร้างราคา: D1${arrow(Q.d)} H4${arrow(Q.h4)} H1${arrow(Q.h1)} (คะแนน ${Q.q > 0 ? '+' : ''}${Q.q}, ADX ${n1(Q.adx)}) | จังหวะ M15: ย่อถึงโซน EMA50 แล้วปิดกลับ${k > 0 ? 'เหนือ' : 'ใต้'} EMA20 พร้อมทำ${k > 0 ? ' High' : ' Low'} ใหม่ | spread ${n1(sp / dist * 100)}% ของระยะ SL`,
+      slWhy: `SL ${pips(c, s, dist)} หลังจุดกลับตัวของรอบย่อ (จำกัดไว้ 0.6–2.2×ATR H1) เลื่อนมาที่ทุนเมื่อกำไรถึง 1R และเลื่อนเมื่อใกล้ข่าวแรง`, tpWhy: 'TP 3 เท่าของ SL (RR 1:3) พร้อม Trailing 1.5×ATR H1 และปิดก่อนถ้าสมองหรือโครงสร้างราคากลับทิศ' }, base); }
+}
+
 // ════════════════ รายชื่อผู้เข้าแข่งขัน ════════════════
 const S1 = (id, name, sig, tf, technique, origin, o = {}) => Object.assign({ id, name, kind: 'single', sig, tf, technique, origin, symbols: ALL, risk: 1, maxPos: 4, run: runSignal }, o);
 const TRADERS = [
@@ -247,5 +278,6 @@ const TRADERS = [
   { id: 'pro4', name: 'Adaptive Ai', kind: 'pro', tf: 'M15', technique: 'หลายเทคนิค: เรียนรู้ผลงานแต่ละเทคนิคแล้วเลือกตัวที่เข้ากับตลาด', origin: 'Online Learning / Strategy Allocation ของกองทุน Multi-Strategy', symbols: ALL, dayLoss: 3, run: runAdaptive },
   { id: 'pro5', name: 'Guardian Ai', kind: 'pro', tf: 'H4', technique: 'หลายเทคนิค: Multi-Timeframe + RSI Pullback + RR 1:5 + รักษาเงินต้น', origin: 'กฎ 5:1 และ "Defense ก่อน Offense" ของ Paul Tudor Jones', symbols: ALL, dayLoss: 2, run: runGuardian },
   { id: 'pro6', name: 'Hedge Fund Ai', kind: 'pro', tf: 'H4', technique: 'หลายเทคนิค: Trend + Momentum + Carry + Volatility Targeting', origin: 'พอร์ต Multi-Factor FX แบบกองทุน Quant-Macro เช่น AQR', symbols: ALL, dayLoss: 3, run: runHedgeFund },
+  { id: 'apex', name: 'Apex Ai', kind: 'pro', tf: 'M15', technique: 'สมอง 2 ชั้น: AI วิเคราะห์ข่าวและเศรษฐกิจโลก (Macro View) + คะแนนหลาย Timeframe + จับจังหวะ Pullback + คุมความเสี่ยง', origin: 'วิธีทำงานของโต๊ะเทรด Discretionary Macro: นักวิเคราะห์กำหนดทิศ มือเทรดเลือกจังหวะ (แนว Druckenmiller / Kovner) โดยมี Claude เป็นนักวิเคราะห์', symbols: ALL, dayLoss: 2.5, usesBrain: true, run: runApex },
 ];
 module.exports = { TRADERS, SIG };

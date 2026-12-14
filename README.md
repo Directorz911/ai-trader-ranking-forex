@@ -1,6 +1,6 @@
 # AI Trader Ranking · Forex
 
-การแข่งขันเทรด Forex ของ AI 32 ตัว บนพอร์ต Demo ที่จำลองเงื่อนไข **XM Global · MT5 Standard** เป็นเวลา 30 วัน
+การแข่งขันเทรด Forex ของ AI 33 ตัว บนพอร์ต Demo ที่จำลองเงื่อนไข **XM Global · MT5 Standard** เป็นเวลา 30 วัน
 พร้อมตาราง Rank อัปเดตสด ประวัติทุกออเดอร์ และเหตุผลของการเข้า / SL / TP
 
 ## กติกา
@@ -20,6 +20,10 @@
 * **26 ตัว แบบ 1 ตัว 1 เทคนิค** – Turtle, EMA Cross, MACD, RSI, Bollinger, Ichimoku, Scalping, Sniper, London Breakout, Carry Trade, Momentum, StatArb, Price Action, Fibonacci, SMC, Squeeze, Macro, Grid, Martingale, Stochastic, ADX, Parabolic SAR, Pivot, Keltner, Dow Swing, Inside Bar
 * **6 ตัว แบบ Pro หลายเทคนิค** – Confluence Pro, Regime, Ensemble, Adaptive, Guardian, Hedge Fund
   ทุกตัวตรวจก่อนออกออเดอร์: ลิมิตขาดทุนรายวัน, ลดขนาดไม้เมื่อ Drawdown, เลี่ยงช่วง Rollover และก่อนปิดตลาดวันศุกร์, ไม่ถือทิศดอลลาร์ซ้ำซ้อน
+
+* **Apex Ai (เข้าร่วม 14 ธ.ค. 2026 หลังเริ่มแข่งราว 1 ชม. ด้วยทุน 500 USD เท่ากัน)** – สมอง 2 ชั้น
+  1. *สมองวิเคราะห์*: AI นักวิเคราะห์ (Claude) อ่านข่าว ปฏิทินเศรษฐกิจ ท่าทีธนาคารกลาง และสรุปตลาดจาก `engine/brief.js` แล้วเขียนมุมมองรายคู่ลง `apex.json` ใน branch `brain` เป็นรอบ ๆ
+  2. *มือเทรด* (`runApex` ใน `engine/traders.js`): เข้าเฉพาะเมื่อมุมมองกับโครงสร้างราคา D1/H4/H1 ตรงกัน รอจังหวะย่อบน M15 งดเปิดไม้ช่วงข่าวแรง ถ้ามุมมองหมดอายุจะเทรดด้วยชั้นเชิงปริมาณอย่างเดียว
 
 รายละเอียดที่มาของแต่ละเทคนิคอยู่ใน `RESEARCH.md` และโค้ดอยู่ใน `engine/traders.js`
 

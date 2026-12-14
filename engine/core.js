@@ -145,7 +145,7 @@ class Engine {
   }
   ctx(T) {
     const E = this, A = E.s.acct[T.id], d = new Date(E.now);
-    return { T, acct: A, mem: E.s.mem[T.id], now: E.now, utcMin: d.getUTCHours() * 60 + d.getUTCMinutes(), dow: d.getUTCDay(), day: Math.floor(E.now / 864e5),
+    return { T, acct: A, mem: E.s.mem[T.id], brain: E.s.brain || null, now: E.now, utcMin: d.getUTCHours() * 60 + d.getUTCMinutes(), dow: d.getUTCDay(), day: Math.floor(E.now / 864e5),
       b: (s, tf) => E.view(s, tf), px: s => E.s.px[s], S: s => SYMBOLS[s], f: (s, p) => (+p).toFixed(SYMBOLS[s].digits), pip: s => SYMBOLS[s].pip,
       pos: s => A.pos.filter(p => p.sym === s), all: () => A.pos, orders: s => A.ord.filter(o => !s || o.sym === s), fresh: s => E.fresh(s),
       lots: (s, risk, dist) => E.lotsFor(A, s, risk, dist, T.maxLev || 20),
@@ -168,6 +168,7 @@ class Engine {
         open: A.pos.map(p => ({ ticket: p.ticket, sym: p.sym, side: p.side, lots: p.lots, open: p.open, sl: p.sl, tp: p.tp, ot: p.ot, pl: p.pl || 0, swap: p.swap, reason: p.reason, slWhy: p.slWhy, tpWhy: p.tpWhy,
           pv: p.lots * SYMBOLS[p.sym].contract * this.q(p.sym) })),
         pending: A.ord.map(o => ({ ticket: o.ticket, sym: o.sym, type: o.type, lots: o.lots, price: o.price, sl: o.sl, tp: o.tp, reason: o.reason })),
+        brain: T.usesBrain && s.brain ? { updated: s.brain.updated, fresh: this.now - s.brain.updated < (s.brain.validHours || 8) * 36e5, regime: s.brain.regime, summary: s.brain.summary, riskMult: s.brain.riskMult, views: s.brain.views, avoid: (s.brain.avoid || []).filter(x => x.to > this.now) } : undefined,
         recent: A.hist.slice(-8).reverse(), curve: A.curve.filter((_, i) => i % step === 0 || i === A.curve.length - 1) }; });
     traders.sort((a, b) => b.equity - a.equity); traders.forEach((t, i) => t.rank = i + 1);
     const prices = {}; for (const k in SYMBOLS) if (s.px[k]) prices[k] = { bid: s.px[k].bid, ask: s.px[k].ask, sp: s.px[k].sp, t: s.px[k].t, open: this.isOpen(k, this.now), digits: SYMBOLS[k].digits };

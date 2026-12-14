@@ -12,6 +12,7 @@ const E = new Engine(TRADERS);
 // ประวัติ H1 420 วัน + M1 10 วัน (เลียนแบบขั้น bootstrap)
 for (let t = START - 420 * 864e5; t < START - 10 * 864e5; t += 36e5) for (const s in P0) { const o = st[s].p; let h = o, l = o, c = o; for (let k = 0; k < 6; k++) { c = move(s, 60); h = Math.max(h, c); l = Math.min(l, c); } for (const tf of ['H1', 'H4', 'D1']) E.applyBar(s, tf, t, o, h, l, c); }
 for (let t = START - 10 * 864e5; t < START; t += 6e4) for (const s in P0) { const o = st[s].p; let h = o, l = o, c = o; for (let k = 0; k < 3; k++) { c = move(s, 2); h = Math.max(h, c); l = Math.min(l, c); } for (const tf of Object.keys(E.bars[s])) E.applyBar(s, tf, t, o, h, l, c); }
+if (process.env.BRAIN === 'fresh') E.s.brain = { updated: START, validHours: 1e6, regime: 'test', riskMult: 1, views: Object.fromEntries(Object.keys(P0).map((k, i) => [k, { bias: [2, -1, 1, -2, 0][i % 5], why: 'ทดสอบ' }])), avoid: [{ from: START + 36e5, to: START + 2 * 36e5, ccy: ['USD'], why: 'ทดสอบ' }] };
 E.s.start = START; E.s.end = START + XM.days * 864e5;
 const t0 = Date.now(); let steps = 0;
 for (let t = START; t < START + DAYS * 864e5; t += 10000) { const q = {}; for (const s in P0) { const m = move(s, 1), raw = SYMBOLS[s].raw * SYMBOLS[s].pip * (0.7 + rnd() * 0.6); q[s] = { bid: m - raw / 2, ask: m + raw / 2, ts: t }; } E.step(t, q); steps++; }
