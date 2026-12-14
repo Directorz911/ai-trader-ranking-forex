@@ -1,0 +1,33 @@
+name: engine
+# รัน engine การแข่งขันต่อเนื่อง: งานหนึ่งรอบทำงาน ~5.5 ชม. แล้วรอบถัดไป (ที่เข้าคิวรอไว้) รับช่วงต่อทันที
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/20 * * * *'
+concurrency:
+  group: engine
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --no-audit --no-fund
+      - name: เตรียม branch data (เก็บผลการแข่งขัน)
+        run: |
+          mkdir data && cd data && git init -q
+          git config user.name "ai-trader-engine" && git config user.email "engine@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth 1 origin data; then git checkout -q -b data FETCH_HEAD; else git checkout -q --orphan data; fi
+      - name: รัน engine
+        run: node engine/run.js
+        env:
+          DATA_DIR: ${{ github.workspace }}/data
+          RUN_MINUTES: 330
+          PUSH: 1

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Trader Ranking · Forex</title>
+<style>
+:root{--bg:#0b1020;--panel:#131a2e;--panel2:#1a2340;--line:#27325a;--tx:#e8ecf8;--mut:#8f9bc0;--gold:#f5c451;--up:#2fd08a;--dn:#ff5d73;--blue:#5aa2ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI",Tahoma,"Noto Sans Thai",sans-serif}
+header{padding:18px 20px 10px;display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:22px;letter-spacing:.3px}h1 b{color:var(--gold)}.sub{color:var(--mut);font-size:12.5px}
+.kpis{display:flex;flex-wrap:wrap;gap:8px}.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 12px;min-width:112px}.kpi small{display:block;color:var(--mut);font-size:11px}.kpi span{font-weight:600;font-variant-numeric:tabular-nums}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--up);margin-right:6px;animation:p 1.6s infinite}.live.off{background:var(--dn);animation:none}@keyframes p{50%{opacity:.25}}
+#ticker{display:flex;gap:8px;overflow-x:auto;padding:10px 20px;border-bottom:1px solid var(--line)}
+.tk{flex:0 0 auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 10px;font-variant-numeric:tabular-nums;font-size:12.5px}.tk b{margin-right:6px}.tk i{color:var(--mut);font-style:normal;margin-left:6px;font-size:11px}.tk.cl{opacity:.45}
+main{padding:14px 20px 40px}.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.bar button,.bar input{background:var(--panel);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}.bar button.on{background:var(--gold);color:#201a05;border-color:var(--gold);font-weight:600}.bar input{cursor:text;min-width:190px}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;min-width:1080px;font-variant-numeric:tabular-nums}th,td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{background:var(--panel2);color:var(--mut);font-weight:600;font-size:12px;position:sticky;top:0;cursor:pointer}th:nth-child(-n+3),td:nth-child(-n+3){text-align:left}
+tbody tr{background:var(--panel);cursor:pointer}tbody tr:hover{background:var(--panel2)}td.nm b{display:block}td.nm small{color:var(--mut);white-space:normal;display:block;max-width:300px;font-size:11.5px}
+.rk{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--panel2);font-weight:700}.rk.r1{background:var(--gold);color:#201a05}.rk.r2{background:#c9d1e6;color:#111}.rk.r3{background:#c98a52;color:#111}
+.up{color:var(--up)}.dn{color:var(--dn)}.tag{font-size:10.5px;border:1px solid var(--line);border-radius:20px;padding:1px 7px;color:var(--mut);margin-left:6px}.tag.pro{color:var(--gold);border-color:var(--gold)}.tag.bad{color:var(--dn);border-color:var(--dn)}
+#dlg{position:fixed;inset:0;background:rgba(4,7,16,.72);display:none;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto;z-index:9}#dlg.on{display:flex}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;max-width:1080px;width:100%;padding:18px 20px}.card h2{margin:0 0 2px;font-size:20px}.x{float:right;background:none;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:4px 12px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;margin:12px 0}.grid div{background:var(--panel2);border-radius:8px;padding:7px 10px}.grid small{display:block;color:var(--mut);font-size:11px}
+h3{margin:16px 0 6px;font-size:14px;color:var(--gold)}.od{background:var(--panel2);border-radius:10px;padding:9px 12px;margin-bottom:8px;border-left:3px solid var(--line)}.od.w{border-left-color:var(--up)}.od.l{border-left-color:var(--dn)}.od .h{display:flex;flex-wrap:wrap;gap:4px 14px;font-variant-numeric:tabular-nums}.od .h b{min-width:70px}
+.od p{margin:5px 0 0;color:#c6cee8;font-size:12.5px}.od p u{text-decoration:none;color:var(--mut)}.buy{color:var(--blue)}.sell{color:#ff9d5c}.note{color:var(--mut);font-size:12px;margin-top:14px}
+svg{display:block}.more{background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer;font:inherit}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>AI Trader <b>Ranking</b> · Forex</h1><div class="sub" id="sub">กำลังโหลดข้อมูล…</div></div>
+  <div class="kpis" id="kpis"></div>
+</header>
+<div id="ticker"></div>
+<main>
+  <div class="bar"><button data-f="all" class="on">ทั้งหมด</button><button data-f="single">1 เทคนิค</button><button data-f="pro">Pro หลายเทคนิค</button><input id="q" placeholder="ค้นหาชื่อ / เทคนิค"><span class="sub" id="upd"></span></div>
+  <div class="wrap"><table><thead><tr id="hd"></tr></thead><tbody id="tb"></tbody></table></div>
+  <p class="note">พอร์ต Demo จำลองเงื่อนไข XM Global MT5 Standard: เงินเริ่มต้น 500 USD · Leverage 1:1000 · Margin Call 50% / Stop Out 20% · Spread ลอยตัวตามค่าเฉลี่ยบัญชี Standard · Swap ตามอัตรา XM (x3 คืนวันพุธ) · ราคา bid/ask จากตลาดจริง · AI ทุกตัวเป็นระบบกฎอัตโนมัติ ผลลัพธ์เป็นการจำลอง ไม่ใช่คำแนะนำการลงทุน</p>
+</main>
+<div id="dlg"><div class="card" id="card"></div></div>
+<script>
+const qs=new URLSearchParams(location.search);let BASE=qs.get('data'),API=null;
+if(!BASE&&location.hostname.endsWith('.github.io')){const o=location.hostname.split('.')[0],r=location.pathname.split('/')[1];BASE=`https://raw.githubusercontent.com/${o}/${r}/data/`;API=`https://api.github.com/repos/${o}/${r}/contents/`}
+if(!BASE)BASE='./data/';
+const FEED='https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/',FEEDSYM={GOLD:'XAU/USD'};
+let S=null,filter='all',sortK='equity',sortD=-1,openId=null,liveOK=null,tradesCache={},showN=30;
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const n2=x=>(+x).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),sg=x=>(x>0?'+':'')+n2(x),cl=x=>x>0?'up':x<0?'dn':'';
+const dt=t=>new Date(t).toLocaleString('th-TH',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const dur=ms=>{const m=Math.round(ms/6e4);return m<60?m+' นาที':m<1440?(m/60).toFixed(1)+' ชม.':(m/1440).toFixed(1)+' วัน'};
+const COLS=[['rank','#'],['name','AI เทรดเดอร์ / เทคนิค'],['tf','TF'],['equity','Equity ($)'],['pnl','กำไร/ขาดทุน ($)'],['growth','เติบโต %'],['floating','Floating ($)'],['n','ไม้ที่ปิด'],['win','ชนะ %'],['pf','Profit Factor'],['maxDD','Max DD %'],['swap','Swap ($)'],['curve','กราฟพอร์ต']];
+$('hd').innerHTML=COLS.map(c=>`<th data-k="${c[0]}">${c[1]}</th>`).join('');
+$('hd').onclick=e=>{const k=e.target.dataset.k;if(!k||k==='curve')return;if(sortK===k)sortD*=-1;else{sortK=k;sortD=(k==='name'||k==='rank'||k==='tf')?1:-1}render()};
+document.querySelectorAll('.bar button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('.bar button').forEach(x=>x.classList.toggle('on',x===b));render()});
+$('q').oninput=render;$('dlg').onclick=e=>{if(e.target.id==='dlg')closeDlg()};
+function spark(c,w,h){if(!c||c.length<2)return'';const v=c.map(p=>p[1]),mn=Math.min(...v,S.deposit),mx=Math.max(...v,S.deposit),r=mx-mn||1,x=i=>(i/(c.length-1)*w).toFixed(1),y=q=>(h-2-(q-mn)/r*(h-4)).toFixed(1);
+  const col=v[v.length-1]>=S.deposit?'var(--up)':'var(--dn)';return`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><line x1="0" x2="${w}" y1="${y(S.deposit)}" y2="${y(S.deposit)}" stroke="#3a4674" stroke-dasharray="3 3"/><polyline fill="none" stroke="${col}" stroke-width="1.6" points="${c.map((p,i)=>x(i)+','+y(p[1])).join(' ')}"/></svg>`}
+function render(){if(!S)return;const q=$('q').value.trim().toLowerCase();let L=S.traders.filter(t=>(filter==='all'||t.kind===filter)&&(!q||(t.name+t.technique).toLowerCase().includes(q)));
+  L.sort((a,b)=>{const x=a[sortK],y=b[sortK];return(typeof x==='string'?x.localeCompare(y):x-y)*sortD});
+  $('tb').innerHTML=L.map(t=>`<tr data-id="${t.id}"><td><span class="rk r${t.rank}">${t.rank}</span></td><td class="nm"><b>${esc(t.name)}${t.kind==='pro'?'<span class="tag pro">PRO</span>':''}${t.status!=='ปกติ'?`<span class="tag bad">${esc(t.status)}</span>`:''}</b><small>${esc(t.technique)}</small></td><td>${t.tf}</td>
+  <td><b>${n2(t.equity)}</b></td><td class="${cl(t.pnl)}">${sg(t.pnl)}</td><td class="${cl(t.growth)}">${sg(t.growth)}%</td><td class="${cl(t.floating)}">${t.open.length?sg(t.floating)+` <small class="sub">(${t.open.length})</small>`:'–'}</td>
+  <td>${t.n}</td><td>${t.n?t.win.toFixed(1):'–'}</td><td>${t.n?(t.pf>=99?'∞':t.pf.toFixed(2)):'–'}</td><td>${t.maxDD.toFixed(2)}</td><td class="${cl(t.swap)}">${t.swap?sg(t.swap):'–'}</td><td>${spark(t.curve,110,30)}</td></tr>`).join('');
+  $('tb').querySelectorAll('tr').forEach(r=>r.onclick=()=>openDlg(r.dataset.id));
+  const now=Date.now(),left=S.end-now,d=Math.max(0,left),day=Math.min(30,Math.floor((now-S.start)/864e5)+1),stale=now-S.updated>4*6e4;
+  $('sub').innerHTML=`<span class="live ${stale||S.finished?'off':''}"></span>${S.finished?'การแข่งขันจบแล้ว':stale?'engine หยุดอัปเดตชั่วคราว':'กำลังแข่งขันสด'} · ${esc(S.broker)} · ${S.traders.length} AI`;
+  const best=S.traders[0],prof=S.traders.filter(t=>t.pnl>0).length,tot=S.traders.reduce((a,t)=>a+t.n,0);
+  $('kpis').innerHTML=[['วันที่',`${day} / 30`],['เหลือเวลา',S.finished?'จบแล้ว':`${Math.floor(d/864e5)} วัน ${Math.floor(d%864e5/36e5)} ชม. ${Math.floor(d%36e5/6e4)} น.`],['ผู้นำ',esc(best.name)],['พอร์ตผู้นำ','$'+n2(best.equity)],['AI ที่กำไร',`${prof} / ${S.traders.length}`],['ออเดอร์ที่ปิดแล้ว',tot.toLocaleString()]].map(k=>`<div class="kpi"><small>${k[0]}</small><span>${k[1]}</span></div>`).join('');
+  $('upd').textContent=`อัปเดตล่าสุด ${dt(S.updated)}${liveOK?' · ราคาสดทุก 6 วินาที':''}`;
+  $('ticker').innerHTML=Object.entries(S.prices).map(([k,p])=>`<div class="tk ${p.open?'':'cl'}"><b>${k}</b>${p.bid.toFixed(p.digits)} / ${p.ask.toFixed(p.digits)}<i>spread ${p.sp}${p.open?'':' · ปิด'}</i></div>`).join('');
+  if(openId)drawDlg()}
+function od(o,closed){const p=closed?o.profit:o.pl;return`<div class="od ${p>=0?'w':'l'}"><div class="h"><b>#${o.ticket}</b><span><b class="${o.side||''}">${esc((o.side||o.type||'').toUpperCase())}</b> ${o.lots} lot <b>${o.sym}</b></span><span>เปิด ${o.open??o.price} ${closed?'→ ปิด '+o.close:''}</span><span>SL ${o.sl||'–'} · TP ${o.tp||'–'}</span>${p!=null?`<span class="${cl(p)}"><b>${sg(p)} $</b>${closed?` (${sg(o.pips)} pips)`:''}</span>`:''}${o.swap?`<span>swap ${sg(o.swap)}</span>`:''}<span class="sub">${o.ot?dt(o.ot):''}${closed?' · ถือ '+dur(o.ct-o.ot)+' · ออกด้วย: '+esc(o.exit):''}</span></div>
+  <p><u>เหตุผลที่เข้า:</u> ${esc(o.reason)}</p>${o.slWhy?`<p><u>ทำไม SL ตรงนี้:</u> ${esc(o.slWhy)}</p>`:''}${o.tpWhy?`<p><u>ทำไม TP ตรงนี้:</u> ${esc(o.tpWhy)}</p>`:''}</div>`}
+function drawDlg(){const t=S.traders.find(x=>x.id===openId);if(!t)return;const tr=tradesCache[t.id],list=tr?tr.slice().reverse():t.recent;
+  $('card').innerHTML=`<button class="x" onclick="closeDlg()">ปิด ✕</button><h2><span class="rk r${t.rank}">${t.rank}</span> ${esc(t.name)} ${t.kind==='pro'?'<span class="tag pro">PRO หลายเทคนิค</span>':'<span class="tag">1 เทคนิค</span>'}</h2>
+  <div class="sub"><b>เทคนิค:</b> ${esc(t.technique)} · <b>ที่มา:</b> ${esc(t.origin)} · <b>TF:</b> ${t.tf} · <b>ตลาด:</b> ${esc(t.markets)}</div>
+  <div class="grid">${[['Balance','$'+n2(t.balance)],['Equity','$'+n2(t.equity)],['กำไร/ขาดทุน',`<span class="${cl(t.pnl)}">${sg(t.pnl)} $ (${sg(t.growth)}%)</span>`],['Margin ใช้ไป','$'+n2(t.margin)],['Free Margin','$'+n2(t.free)],['Margin Level',t.level==null?'–':n2(t.level)+'%'],['Leverage','1:'+t.lev],['ไม้ที่ปิด',`${t.n} (ชนะ ${t.w} / แพ้ ${t.l})`],['Win Rate',t.n?t.win.toFixed(1)+'%':'–'],['Profit Factor',t.n?(t.pf>=99?'∞':t.pf.toFixed(2)):'–'],['กำไรรวม / ขาดทุนรวม',`${n2(t.gp)} / -${n2(t.gl)}`],['ไม้ดีสุด / แย่สุด',`${sg(t.best)} / ${sg(t.worst)}`],['Max Drawdown',t.maxDD.toFixed(2)+'%'],['Swap สะสม',sg(t.swap)+' $'],['Lot รวม',t.lots.toFixed(2)],['ถือเฉลี่ย',t.n?dur(t.holdMin*6e4):'–'],['Stop Out',t.so+' ครั้ง'],['สถานะ',esc(t.status)]].map(k=>`<div><small>${k[0]}</small>${k[1]}</div>`).join('')}</div>
+  <h3>การเติบโตของพอร์ต</h3>${spark(t.curve,Math.min(1030,innerWidth-80),150)||'<div class="sub">ยังไม่มีข้อมูลกราฟ (บันทึกทุก 30 นาที)</div>'}
+  <h3>ออเดอร์ที่เปิดอยู่ (${t.open.length})</h3>${t.open.map(o=>od(o)).join('')||'<div class="sub">ไม่มี</div>'}
+  ${t.pending.length?`<h3>Pending Order (${t.pending.length})</h3>`+t.pending.map(o=>od(o)).join(''):''}
+  <h3>ประวัติออเดอร์ ${tr?`(ทั้งหมด ${tr.length})`:`(ล่าสุด ${t.recent.length} จาก ${t.n})`}</h3>${list.slice(0,showN).map(o=>od(o,1)).join('')||'<div class="sub">ยังไม่มีออเดอร์ที่ปิด</div>'}
+  ${!tr&&t.n>t.recent.length?'<button class="more" onclick="loadTrades()">โหลดประวัติทั้งหมด</button>':list.length>showN?'<button class="more" onclick="showN+=50;drawDlg()">แสดงเพิ่ม</button>':''}`}
+function openDlg(id){openId=id;showN=30;$('dlg').classList.add('on');drawDlg()}function closeDlg(){openId=null;$('dlg').classList.remove('on')}
+async function loadTrades(){const id=openId;try{const r=await fetch(BASE+'trades/'+id+'.json?t='+Date.now());if(r.ok)tradesCache[id]=await r.json()}catch(e){}if(!tradesCache[id])tradesCache[id]=S.traders.find(x=>x.id===id).recent.slice().reverse();drawDlg()}
+async function load(){let j=null;
+  if(API)try{const r=await fetch(API+'state.json?ref=data',{headers:{Accept:'application/vnd.github.raw+json'},cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
+  if(!j)try{const r=await fetch(BASE+'state.json?t='+Date.now(),{cache:'no-store'});if(r.ok)j=await r.json()}catch(e){}
+  if(j&&(!S||j.updated>=S.updated)){S=j;tradesCache={};render()}else if(!S)$('sub').textContent='ยังไม่มีข้อมูล – engine ยังไม่เริ่มทำงาน'}
+// ราคาสดในเบราว์เซอร์: คำนวณ Floating / Equity / อันดับใหม่ระหว่างรอบอัปเดตของ engine
+async function live(){if(!S||S.finished||liveOK===false||document.hidden)return;const syms=Object.keys(S.prices).filter(k=>S.prices[k].open);let ok=0;
+  await Promise.all(syms.map(async k=>{try{const r=await fetch(FEED+(FEEDSYM[k]||k.slice(0,3)+'/'+k.slice(3)));const j=await r.json();let b=null;for(const e of j)for(const p of e.spreadProfilePrices)if(!b||p.ask-p.bid<b.ask-b.bid)b=p;
+    const P=S.prices[k],mid=(b.bid+b.ask)/2,sp=P.ask-P.bid;P.bid=mid-sp/2;P.ask=mid+sp/2;ok++}catch(e){}}));
+  if(liveOK===null)liveOK=ok>0;if(!ok)return;
+  for(const t of S.traders){let fl=0;for(const o of t.open){const P=S.prices[o.sym];if(!P)continue;o.pl=((o.side==='buy'?P.bid:P.ask)-o.open)*(o.side==='buy'?1:-1)*o.pv+o.swap;fl+=o.pl}
+    if(t.open.length){t.floating=fl;t.equity=t.balance+fl;t.pnl=t.equity-S.deposit;t.growth=t.pnl/S.deposit*100}}
+  S.traders.slice().sort((a,b)=>b.equity-a.equity).forEach((t,i)=>t.rank=i+1);render()}
+load();setInterval(load,75000);setInterval(live,6000);setInterval(()=>S&&!openId&&render(),30000);
+</script>
+</body>
+</html>

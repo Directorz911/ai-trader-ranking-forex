@@ -1,0 +1,8 @@
+{
+  "name": "ai-trader-ranking-forex",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Trader Ranking Forex - simulated XM MT5 Standard demo competition",
+  "scripts": { "start": "node engine/run.js", "sim": "node engine/sim.js" },
+  "dependencies": { "dukascopy-node": "^1.40.0" }
+}
