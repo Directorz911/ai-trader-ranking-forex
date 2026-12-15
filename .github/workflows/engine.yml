@@ -9,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: write
+  actions: write
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -31,3 +32,12 @@ jobs:
           DATA_DIR: ${{ github.workspace }}/data
           RUN_MINUTES: 330
           PUSH: 1
+      # ไม่พึ่งตัวตั้งเวลาของ GitHub อย่างเดียว: จบรอบแล้วสั่งรอบถัดไปเองทันที (หยุดเมื่อการแข่งขันจบ หรือถูกกดยกเลิกด้วยมือ)
+      - name: สั่งรอบถัดไป
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if grep -q '"finished":true' data/state.json 2>/dev/null; then echo "การแข่งขันจบแล้ว ไม่สั่งรอบถัดไป"; exit 0; fi
+          if [ "${{ job.status }}" != "success" ]; then sleep 120; fi
+          gh workflow run engine.yml --repo "${{ github.repository }}" --ref main
