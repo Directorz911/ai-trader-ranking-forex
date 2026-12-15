@@ -1,7 +1,7 @@
 'use strict';
 // ตัวรันการแข่งขันสด: ดึงราคา bid/ask จริงทุก ~10 วินาที → ป้อนเข้า engine → บันทึกผลให้หน้าเว็บ
 // ออกแบบให้รันบน GitHub Actions (ไม่ต้องเปิดเครื่องตัวเอง) และรันต่อเนื่องเป็นรอบ ๆ
-const fs = require('fs'), path = require('path'), { execSync } = require('child_process');
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const { Engine } = require('./core'); const { TRADERS } = require('./traders'); const { SYMBOLS, XM } = require('./config'); const { validBrain } = require('./brain');
 const DATA = process.env.DATA_DIR || path.join(__dirname, '..', 'data'), RUN_MIN = +(process.env.RUN_MINUTES || 330), CYCLE = +(process.env.CYCLE_MS || 10000);
 const PUSH = process.env.PUSH === '1', MOCK = process.env.FEED === 'mock', FEED = 'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/';
@@ -49,32 +49,51 @@ async function loadBrain(E) { const repo = process.env.GITHUB_REPOSITORY; if (!r
   try { const r = await fetch(`https://raw.githubusercontent.com/${repo}/brain/apex.json?t=${Date.now()}`, { signal: AbortSignal.timeout(8000) }); if (!r.ok) return; const b = validBrain(await r.json());
     if (b && b.updated <= Date.now() + 6e5 && (!E.s.brain || b.updated > E.s.brain.updated)) { E.s.brain = b; log('brain updated', new Date(b.updated).toISOString(), b.regime); } } catch (e) {} }
 
-// ── บันทึกผล ──
-const tradeCache = {};
+// ── บันทึกผล + ระบบตัวจริง/ตัวสำรอง ──
+// engine หลายตัว (GitHub Actions, เครื่องของผู้ใช้) ใช้ผลการแข่งขันชุดเดียวกันใน branch data
+// ตัวที่เป็น "ตัวจริง" เขียน lease.json ทุกนาที ตัวอื่นเฝ้ารอ และรับช่วงต่อเมื่อ lease เก่าเกิน 3 นาที
+const ME = process.env.ENGINE_ID || 'github', LEASE_MS = +(process.env.LEASE_TEST ? 8000 : 180000);
+const git = (...a) => execFileSync('git', a, { cwd: DATA, stdio: 'pipe', timeout: 90000 }).toString();
+function remoteLease() { // undefined = ติดต่อ GitHub ไม่ได้, null = ยังไม่มี lease
+  try { git('fetch', '-q', '--depth', '1', 'origin', 'data'); } catch (e) { try { if (!git('ls-remote', '--heads', 'origin', 'data').trim()) { try { git('update-ref', '-d', 'FETCH_HEAD'); } catch (x) {} return null; } } catch (x) {} return undefined; } // ยังไม่มี branch data = การแข่งขันใหม่
+  try { return JSON.parse(git('show', 'FETCH_HEAD:lease.json')); } catch (e) { return null; } }
+const heldByOther = L => !!L && L.owner !== ME && Date.now() - L.t < LEASE_MS;
+let tradeCache = {};
 function save(E, full) {
-  wr('state.json', E.publicState()); wr('core.json', E.s);
+  wr('state.json', E.publicState()); wr('core.json', E.s); wr('lease.json', { owner: ME, t: Date.now() });
   for (const id in E.newTrades) { const add = E.newTrades[id]; if (!add.length) continue; const all = tradeCache[id] = tradeCache[id] || rd(`trades/${id}.json`) || []; all.push(...add); if (all.length > 4000) all.splice(0, all.length - 4000); wr(`trades/${id}.json`, all); E.newTrades[id] = []; }
   if (full) wr('bars.json', E.bars);
-  if (PUSH) try { execSync('git add -A && (git rev-parse -q --verify HEAD >/dev/null && git commit -q --amend -m "live state" || git commit -q -m "live state") && git push -q -f origin HEAD:data', { cwd: DATA, stdio: 'pipe', timeout: 60000 }); } catch (e) { log('push failed', String(e.stderr || e).slice(0, 200)); }
+  if (PUSH) try { git('add', '-A'); let has = true; try { git('rev-parse', '-q', '--verify', 'HEAD'); } catch (e) { has = false; }
+    git('commit', '-q', '--allow-empty', ...(has ? ['--amend'] : []), '-m', 'live state'); git('push', '-q', '-f', 'origin', 'HEAD:data'); } catch (e) { log('push failed', String(e.stderr || e).slice(0, 200)); }
 }
 
 (async () => {
-  fs.mkdirSync(DATA, { recursive: true }); const core = rd('core.json'), E = new Engine(TRADERS, core, rd('bars.json') || undefined), deadline = Date.now() + RUN_MIN * 6e4;
-  if (!core) { log('เริ่มการแข่งขันใหม่ – เตรียมข้อมูลย้อนหลัง'); if (!MOCK) { const ok = await bootstrap(E); log('history ok for', ok, 'symbols'); }
-    E.s.start = Date.now(); E.s.end = E.s.start + XM.days * 864e5; log('START', new Date(E.s.start).toISOString(), 'END', new Date(E.s.end).toISOString()); }
-  else if (!E.s.finished && !MOCK) { const lastT = Math.max(0, ...Object.values(E.s.px).map(p => p.t || 0)); if (lastT) await backfill(E, lastT); }
-  let lastSave = 0, lastFull = Date.now(), failRun = 0, n = 0, lastBrain = 0, stop = false;
+  fs.mkdirSync(DATA, { recursive: true }); const deadline = Date.now() + RUN_MIN * 6e4; let E = null, stop = false, lastSave = 0, lastFull = 0, lastBrain = 0, failRun = 0, n = 0;
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stop = true; });
-  await loadBrain(E); lastBrain = Date.now();
+  const takeover = async synced => { // โหลดผลล่าสุดจาก GitHub → เติมช่วงที่ขาด → ประกาศตัวเป็นตัวจริง
+    if (PUSH && synced) try { git('reset', '-q', '--hard', 'FETCH_HEAD'); } catch (e) {}
+    tradeCache = {}; const core = rd('core.json'); E = new Engine(TRADERS, core, rd('bars.json') || undefined);
+    if (!core) { log('เริ่มการแข่งขันใหม่ – เตรียมข้อมูลย้อนหลัง'); if (!MOCK) { const ok = await bootstrap(E); log('history ok for', ok, 'symbols'); }
+      E.s.start = Date.now(); E.s.end = E.s.start + XM.days * 864e5; log('START', new Date(E.s.start).toISOString(), 'END', new Date(E.s.end).toISOString()); }
+    else if (!E.s.finished && !MOCK) { const lastT = Math.max(0, ...Object.values(E.s.px).map(p => p.t || 0)); if (lastT) await backfill(E, lastT); }
+    await loadBrain(E); lastBrain = lastFull = Date.now(); save(E, true); lastSave = Date.now(); log(`[${ME}] เป็นตัวจริงแล้ว – เริ่มรัน engine`); };
+  log(`engine id = ${ME}`);
   while (Date.now() < deadline && !stop) {
+    if (!E) { // โหมดตัวสำรอง
+      const L = PUSH ? remoteLease() : null;
+      if (L === undefined) { log('ติดต่อ GitHub ไม่ได้ ลองใหม่ใน 30 วินาที'); await sleep(process.env.LEASE_TEST ? 2000 : 30000); continue; }
+      if (heldByOther(L)) { if (n++ % 10 === 0) log(`[${ME}] ตัวสำรอง – "${L.owner}" กำลังรันอยู่ (อัปเดตล่าสุด ${Math.round((Date.now() - L.t) / 1000)} วินาทีก่อน)`); await sleep(process.env.LEASE_TEST ? 2000 : 30000); continue; }
+      log(`[${ME}] ไม่มี engine อื่นทำงาน${L ? ` ("${L.owner}" เงียบไป ${Math.round((Date.now() - L.t) / 6e4)} นาที)` : ''} → รับช่วงต่อ`); await takeover(true); if (E.s.finished) break; continue; }
     if (Date.now() - lastBrain >= 5 * 6e4) { lastBrain = Date.now(); loadBrain(E); }
     const t0 = Date.now(), { out, fail } = await quotes(); failRun = fail >= Object.keys(SYMBOLS).length ? failRun + 1 : 0;
     if (failRun === 30) log('WARNING: ดึงราคาไม่ได้ต่อเนื่อง 30 รอบ');
     E.step(Date.now(), out); n++;
     if (E.errors.length) { E.errors.splice(0).forEach(e => log('STRATEGY ERROR', e)); }
-    if (Date.now() - lastSave >= 60000 || E.s.finished) { const full = Date.now() - lastFull >= 10 * 6e4; save(E, full); if (full) lastFull = Date.now(); lastSave = Date.now(); if (n % 30 < 6) log('saved | ticks', n, '| top', E.publicState().traders.slice(0, 3).map(t => t.name + ' ' + t.equity).join(', ')); }
+    if (Date.now() - lastSave >= (process.env.LEASE_TEST ? 3000 : 60000) || E.s.finished) {
+      if (PUSH && ME !== 'github' && heldByOther(remoteLease())) { log(`[${ME}] มี engine อื่นเป็นตัวจริงแล้ว → กลับไปเป็นตัวสำรอง`); E = null; n = 0; continue; } // ชนกัน: ให้ GitHub เป็นตัวจริง
+      const full = Date.now() - lastFull >= 10 * 6e4; save(E, full); if (full) lastFull = Date.now(); lastSave = Date.now(); if (n % 30 < 6) log('saved | ticks', n, '| top', E.publicState().traders.slice(0, 3).map(t => t.name + ' ' + t.equity).join(', ')); }
     if (E.s.finished) { log('การแข่งขันจบแล้ว'); break; }
     await sleep(Math.max(500, CYCLE - (Date.now() - t0)));
   }
-  save(E, true); log('exit');
+  if (E) save(E, true); log('exit');
 })().catch(e => { console.error(e); process.exit(1); });
