@@ -52,15 +52,19 @@ async function loadBrain(E) { const repo = process.env.GITHUB_REPOSITORY; if (!r
 // ── บันทึกผล + ระบบตัวจริง/ตัวสำรอง ──
 // engine หลายตัว (GitHub Actions, เครื่องของผู้ใช้) ใช้ผลการแข่งขันชุดเดียวกันใน branch data
 // ตัวที่เป็น "ตัวจริง" เขียน lease.json ทุกนาที ตัวอื่นเฝ้ารอ และรับช่วงต่อเมื่อ lease เก่าเกิน 3 นาที
-const ME = process.env.ENGINE_ID || 'github', LEASE_MS = +(process.env.LEASE_TEST ? 8000 : 180000);
+const ME = process.env.ENGINE_ID || 'github', PRIO = +(process.env.ENGINE_PRIO || (ME === 'github' ? 1 : 0)), LEASE_MS = +(process.env.LEASE_TEST ? 8000 : 180000);
 const git = (...a) => execFileSync('git', a, { cwd: DATA, stdio: 'pipe', timeout: 90000 }).toString();
 function remoteLease() { // undefined = ติดต่อ GitHub ไม่ได้, null = ยังไม่มี lease
   try { git('fetch', '-q', '--depth', '1', 'origin', 'data'); } catch (e) { try { if (!git('ls-remote', '--heads', 'origin', 'data').trim()) { try { git('update-ref', '-d', 'FETCH_HEAD'); } catch (x) {} return null; } } catch (x) {} return undefined; } // ยังไม่มี branch data = การแข่งขันใหม่
   try { return JSON.parse(git('show', 'FETCH_HEAD:lease.json')); } catch (e) { return null; } }
 const heldByOther = L => !!L && L.owner !== ME && Date.now() - L.t < LEASE_MS;
+const prioOf = L => (L && L.prio != null ? +L.prio : 1);
+// ตัวที่ลำดับความสำคัญสูงกว่า (เช่นเครื่อง Oracle) แย่งเป็นตัวจริงได้ ถ้าตัวจริงปัจจุบันรู้จักกติกานี้ (lease v2) และจะถอยให้เอง
+const canPreempt = L => heldByOther(L) && L.v >= 2 && PRIO > prioOf(L);
+const mustYield = L => heldByOther(L) && (prioOf(L) > PRIO || (prioOf(L) === PRIO && ME !== 'github'));
 let tradeCache = {};
 function save(E, full) {
-  wr('state.json', E.publicState()); wr('core.json', E.s); wr('lease.json', { owner: ME, t: Date.now() });
+  wr('state.json', E.publicState()); wr('core.json', E.s); wr('lease.json', { owner: ME, t: Date.now(), prio: PRIO, v: 2 });
   for (const id in E.newTrades) { const add = E.newTrades[id]; if (!add.length) continue; const all = tradeCache[id] = tradeCache[id] || rd(`trades/${id}.json`) || []; all.push(...add); if (all.length > 4000) all.splice(0, all.length - 4000); wr(`trades/${id}.json`, all); E.newTrades[id] = []; }
   if (full) wr('bars.json', E.bars);
   if (PUSH) try { git('add', '-A'); let has = true; try { git('rev-parse', '-q', '--verify', 'HEAD'); } catch (e) { has = false; }
@@ -82,6 +86,7 @@ function save(E, full) {
     if (!E) { // โหมดตัวสำรอง
       const L = PUSH ? remoteLease() : null;
       if (L === undefined) { log('ติดต่อ GitHub ไม่ได้ ลองใหม่ใน 30 วินาที'); await sleep(process.env.LEASE_TEST ? 2000 : 30000); continue; }
+      if (canPreempt(L)) { log(`[${ME}] ลำดับความสำคัญสูงกว่า "${L.owner}" → ขอเป็นตัวจริงแทน`); await takeover(true); if (E.s.finished) break; continue; }
       if (heldByOther(L)) { if (n++ % 10 === 0) log(`[${ME}] ตัวสำรอง – "${L.owner}" กำลังรันอยู่ (อัปเดตล่าสุด ${Math.round((Date.now() - L.t) / 1000)} วินาทีก่อน)`); await sleep(process.env.LEASE_TEST ? 2000 : 30000); continue; }
       log(`[${ME}] ไม่มี engine อื่นทำงาน${L ? ` ("${L.owner}" เงียบไป ${Math.round((Date.now() - L.t) / 6e4)} นาที)` : ''} → รับช่วงต่อ`); await takeover(true); if (E.s.finished) break; continue; }
     if (Date.now() - lastBrain >= 5 * 6e4) { lastBrain = Date.now(); loadBrain(E); }
@@ -90,7 +95,7 @@ function save(E, full) {
     E.step(Date.now(), out); n++;
     if (E.errors.length) { E.errors.splice(0).forEach(e => log('STRATEGY ERROR', e)); }
     if (Date.now() - lastSave >= (process.env.LEASE_TEST ? 3000 : 60000) || E.s.finished) {
-      if (PUSH && ME !== 'github' && heldByOther(remoteLease())) { log(`[${ME}] มี engine อื่นเป็นตัวจริงแล้ว → กลับไปเป็นตัวสำรอง`); E = null; n = 0; continue; } // ชนกัน: ให้ GitHub เป็นตัวจริง
+      if (PUSH && mustYield(remoteLease())) { log(`[${ME}] มี engine อื่นเป็นตัวจริงแล้ว → กลับไปเป็นตัวสำรอง`); E = null; n = 0; continue; } // ชนกัน: ตัวลำดับต่ำกว่าถอย
       const full = Date.now() - lastFull >= 10 * 6e4; save(E, full); if (full) lastFull = Date.now(); lastSave = Date.now(); if (n % 30 < 6) log('saved | ticks', n, '| top', E.publicState().traders.slice(0, 3).map(t => t.name + ' ' + t.equity).join(', ')); }
     if (E.s.finished) { log('การแข่งขันจบแล้ว'); break; }
     await sleep(Math.max(500, CYCLE - (Date.now() - t0)));
